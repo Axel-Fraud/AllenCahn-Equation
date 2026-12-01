@@ -1,0 +1,70 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,graphicx,booktabs,float}
+\graphicspath{{results/}{./}}
+\title{MATH550A Homework 3\\Time Integration for the Allen--Cahn Equation}
+\author{Axel Fraud}\date{December 1, 2026}
+\begin{document}\maketitle
+\section*{Problem 1: Basic operator splitting}
+On $\Omega=[0,1]^2$ the phase field satisfies
+\[
+ \phi_t=\varepsilon^2\Delta\phi-F'(\phi),\qquad F(\phi)=\tfrac14(\phi^2-1)^2,\qquad \partial_n\phi|_{\partial\Omega}=0.
+\]
+The minima of $F$ occur at $\pm1$. The reaction $-F'(\phi)=\phi-\phi^3$ drives small perturbations toward either minimum while diffusion smooths spatial variations. This sign follows equation (1) of the worksheet.
+
+\paragraph{Spatial discretization.} The $64\times64$ cell centers are $((i+1/2)h,(j+1/2)h)$ for $0\le i,j<64$, with $h=\varepsilon=1/64$. We draw independent standard Gaussian samples $Z_{ij}$ using NumPy's seed zero and set $\phi^0_{ij}=\varepsilon(Z_{ij}-\bar Z)$. In the interior,
+\[
+ (Lu)_{ij}=h^{-2}(u_{i+1,j}+u_{i-1,j}+u_{i,j+1}+u_{i,j-1}-4u_{ij}).
+\]
+The left boundary condition gives $u_{-1,j}=u_{0,j}$, with analogous ghost values on the other walls. The resulting matrix is symmetric and every row sums to zero. Hence $\mathbf1^TL=0$, the discrete equivalent of zero net diffusive flux.
+
+\paragraph{One time step.} First solve $(I-\Delta t\,\varepsilon^2L)\phi^*=\phi^n$. Its sparse LU factors can be reused because the matrix is constant. Next evolve $u'=u-u^3$ at each cell from $u_0=\phi^*_{ij}$. For $u_0\ne0$, setting $v=u^{-2}$ gives $v'=-2v+2$, hence $v(t)=1+(u_0^{-2}-1)e^{-2t}$. Taking the sign of the initial value gives
+\[
+ \phi^{n+1}_{ij}=R_{\Delta t}(u_0)=\frac{u_0}{\sqrt{u_0^2+(1-u_0^2)e^{-2\Delta t}}}.
+\]
+This also gives the equilibrium solution for $u_0=0$. We take $\Delta t=0.2h=0.003125$, giving 16,000 steps to $t=50$.
+
+\paragraph{Stability and accuracy.} At a maximum of $\phi^*$ we have $L\phi^*\le0$, so the implicit diffusion solve cannot increase the previous maximum. The analogous minimum bound also holds. The exact reaction map preserves $[-1,1]$ for any positive step. Together these bound the basic update for initial values in that interval. A bound does not ensure accuracy at large steps: the two flows do not commute, and sequential splitting with backward Euler diffusion is first order in time.
+\clearpage
+\begin{figure}[H]\centering\includegraphics[width=.86\linewidth]{problem1_basic_snapshots.png}\caption{Basic splitting from random data. Between $t=5$ and $10$, small fluctuations develop into distinct bulk phases. The interfaces continue to move between $t=20$ and $50$.}\end{figure}
+\begin{figure}[H]\centering\includegraphics[width=.82\linewidth]{problem1_basic_mass.png}\caption{Change in the grid sum $S^n=\sum_{ij}\phi^n_{ij}$. The midpoint approximation to the physical mass is $M_h^n=h^2 S^n$.}\end{figure}
+The grid sum changes by $-330.78$, corresponding to a change of $-0.08076$ in physical mass. Integrating the basic PDE gives $M'(t)=\int_\Omega(\phi-\phi^3)\,dA$. Even when the initial mean vanishes, the cubic term can have nonzero integral. The observed drift is consequently consistent with the model, and its sign depends on the realization.
+\clearpage
+\section*{Problem 2: Conservative Allen--Cahn equation}
+\paragraph{Continuous conservation.} Write $w(\phi)=\sqrt{F(\phi)}=|1-\phi^2|/2$. The modified model adds $\beta(t)w(\phi)$ to the right-hand side. Integrating and applying the divergence theorem gives
+\[
+ M'(t)=\varepsilon^2\int_{\partial\Omega}\partial_n\phi\,ds-\int_\Omega F'(\phi)\,dA+\beta(t)\int_\Omega w(\phi)\,dA.
+\]
+The first term vanishes at the walls. For $\int_\Omega w\,dA>0$, choosing $\beta(t)=\int_\Omega F'\,dA/\int_\Omega w\,dA$ cancels the remaining terms, proving $M(t)=M(0)$. A uniform pure phase needs no correction.
+
+\paragraph{Discrete conservation.} Apply the diffusion solve and reaction map from Problem 1, denoting the post-reaction field by $\phi^{**}$. Summing $\phi^{n+1}_{ij}=\phi^{**}_{ij}+\Delta t\,\beta^{n+1}w(\phi^{**}_{ij})$ gives
+\[
+ S^{n+1}=S^{**}+\Delta t\,\beta^{n+1}\sum_{ij}w(\phi^{**}_{ij}).
+\]
+If $S^n=S^0$, requiring $S^{n+1}=S^n$ determines
+\[
+ \boxed{\displaystyle \beta^{n+1}=\frac{S^0-S^{**}}{\Delta t\sum_{ij}w(\phi^{**}_{ij})}.}
+\]
+Substitution yields $S^{n+1}=S^0$, completing the induction. The multiplier repairs the mass defect accumulated during the substeps. Its weight vanishes at $\pm1$ and peaks near zero for fields in $[-1,1]$, so it acts preferentially in the interfaces once bulk phases form.
+
+\begin{table}[H]\centering\caption{Absolute mass diagnostics over all 16,000 steps. A relative residual would divide by an initial sum that is zero to roundoff.}
+\begin{tabular}{lrr}\toprule Run & $S(50)-S(0)$ & $\max_n|S^n-S^0|$\\\midrule
+Basic, random & $-330.78$ & $330.78$\\
+Conservative, random & $1.13\times10^{-13}$ & $3.99\times10^{-13}$\\
+Conservative, checkerboard & $2.40\times10^{-14}$ & $7.33\times10^{-14}$\\\bottomrule\end{tabular}\end{table}
+The random runs use identical initial values, grid and time step. With the correction the largest physical-mass residual is $h^2(3.99\times10^{-13})<10^{-16}$. This checks the global conservation law throughout the simulation. Interface accuracy would require a separate refinement study.
+\clearpage
+\begin{figure}[H]\centering\includegraphics[width=.86\linewidth]{problem2_conservative_snapshots.png}\caption{Conservative splitting with the same initial fluctuations as in Problem 1. Regions merge and their boundaries move while the signed integral stays fixed.}\end{figure}
+\begin{figure}[H]\centering\includegraphics[width=.82\linewidth]{problem2_conservative_mass.png}\caption{Random-data conservation residual sampled every 0.1 seconds. The vertical scale is $10^{-13}$ in units of the grid sum.}\end{figure}
+The early snapshots resemble those of the basic run. At small amplitude the reaction is nearly linear, so a field with mean close to zero initially requires little correction. By $t=50$ the basic run has a negative mean while the conservative field still balances its positive and negative contributions.
+\clearpage
+\section*{Problem 3: Relaxation of a symmetric checkerboard}
+To examine interface motion in an initially balanced pattern, we kept the conservative algorithm and replaced the random data by
+\[
+ \phi^0_{ij}=\tanh\!\left(2\cos(2\pi x_i)\cos(2\pi y_j)/\varepsilon\right).
+\]
+Differentiating in $x$ introduces a factor $\sin(2\pi x)$, giving zero normal derivative at the vertical walls. The same argument applies at the horizontal walls. Each cosine changes sign at $1/4$ and $3/4$. The resulting lines divide the square into nine rectangles with four interior crossings. Pairing each initial grid value with the value half a domain away in $x$ (wrapping the index) reverses its sign, so the initial sum vanishes in exact arithmetic.
+\begin{figure}[H]\centering\includegraphics[width=.74\linewidth]{problem3_checkerboard_snapshots.png}\caption{Checkerboard evolution. The initially sharp transitions widen by $t=1$, while all four interior crossings remain visible through $t=50$.}\end{figure}
+In the random run, curved phase boundaries move substantially as domains coarsen. Here the strongest visible change is in the width of the transition bands. The persistence of the crossings for these symmetric data does not establish their stability to perturbations.
+\begin{figure}[H]\centering\includegraphics[width=.70\linewidth]{problem3_checkerboard_mass.png}\caption{Checkerboard mass residual. Changes in interface width occur while the discrete sum stays within $7.33\times10^{-14}$ of its initial value.}\end{figure}
+\end{document}
